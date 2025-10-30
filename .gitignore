@@ -1,52 +1,16 @@
-# Python
+# .gitignore
 __pycache__/
-*.py[cod]
+*.pyc
 *.pyo
 *.pyd
-*.env
-*.venv
-venv/
+.Python
 env/
-ENV/
-*.sqlite3
-*.db
-
-# FastAPI / Starlette
-instance/
-*.log
-
-# IDEs
-.vscode/
+venv/
+.venv/
+.env
 .idea/
-*.swp
-
-# OS
+.vscode/
+*.log
+logs/*.log
 .DS_Store
 Thumbs.db
-
-# Static & Templates (если генерируются автоматически)
-static/css/*.map
-static/js/*.map
-
-# Cache
-*.cache
-*.bak
-*.tmp
-
-# Environment files
-.env
-.env.*
-
-# Compiled templates (если используешь Jinja2 bytecode cache)
-__jinja2_cache__/
-
-# Test artifacts
-htmlcov/
-coverage.xml
-*.cover
-.pytest_cache/
-
-# Node.js (если используешь npm для фронта)
-node_modules/
-package-lock.json
-dist/

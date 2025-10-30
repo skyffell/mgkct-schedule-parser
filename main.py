@@ -1,109 +1,195 @@
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, FileResponse
-from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
-from contextlib import asynccontextmanager
+from flask import Flask, render_template, send_from_directory
 from datetime import datetime, timedelta
 import os
+import logging
+from logging.handlers import RotatingFileHandler
 
 from schedule_parser import GroupScheduleParser
 from models import GroupSchedule
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    app.state.parser = GroupScheduleParser(
-        "https://mgkct.minskedu.gov.by/персоналии/учащимся/расписание-занятий-на-неделю"
-    )
-    app.state.last_update = None
-    app.state.cached_schedule = None
-    yield
-    await app.state.parser.close()
+app = Flask(__name__)
 
-app = FastAPI(title="Schedule for Group 99", lifespan=lifespan)
+# Создаем папку для логов если ее нет
+if not os.path.exists('logs'):
+    os.makedirs('logs')
 
-app.mount("/static", StaticFiles(directory="static"), name="static")
-app.mount("/css", StaticFiles(directory="static/css"), name="css")
-app.mount("/js", StaticFiles(directory="static/js"), name="js")
+# Настройка логирования
+log_handler = RotatingFileHandler(
+    'logs/app.log', 
+    maxBytes=1024 * 1024,  # 1MB
+    backupCount=10
+)
+log_handler.setFormatter(logging.Formatter(
+    '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+))
+log_handler.setLevel(logging.INFO)
 
-templates = Jinja2Templates(directory="templates")
+# Настройка логирования для приложения
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+logger.addHandler(log_handler)
+
+# Также можно оставить вывод в консоль для разработки
+console_handler = logging.StreamHandler()
+console_handler.setLevel(logging.INFO)
+console_handler.setFormatter(logging.Formatter(
+    '%(asctime)s - %(levelname)s - %(message)s'
+))
+logger.addHandler(console_handler)
+
+# Инициализация парсера при запуске
+parser = GroupScheduleParser(
+    "https://mgkct.minskedu.gov.by/персоналии/учащимся/расписание-занятий-на-неделю"
+)
+cached_schedule = None
+last_update = None
 
 def parse_date(date_str: str):
+    """Парсит дату из строки формата DD.MM.YYYY"""
+    if not date_str or not date_str.strip():
+        return None
     try:
-        return datetime.strptime(date_str.strip(), "%d.%m.%Y")
-    except:
+        date = datetime.strptime(date_str.strip(), "%d.%m.%Y")
+        logger.debug(f"Успешно распарсена дата: '{date_str}' -> {date.date()}")
+        return date
+    except (ValueError, AttributeError) as e:
+        logger.warning(f"Ошибка парсинга даты '{date_str}': {e}")
         return None
 
 def sort_schedule_days(days):
+    """Сортирует дни расписания по дате"""
     return sorted(days, key=lambda d: parse_date(d.date) or datetime.max)
 
 def get_lessons_by_date(schedule, target_date: datetime):
+    """Возвращает занятия для указанной даты"""
+    if not schedule or not schedule.days:
+        return []
+    
+    target_date_str = target_date.strftime("%d.%m.%Y")
+    logger.debug(f"Поиск пар для даты: {target_date_str} ({target_date.date()})")
+    
     for day in schedule.days:
+        logger.debug(f"Проверяем день: date='{day.date}', lessons_count={len(day.lessons)}")
         day_date = parse_date(day.date)
-        if day_date and day_date.date() == target_date.date():
-            return day.lessons
+        if day_date:
+            logger.debug(f"Сравниваем: {day_date.date()} == {target_date.date()}?")
+            if day_date.date() == target_date.date():
+                logger.debug(f"Найдены пары для {target_date_str}: {len(day.lessons)}")
+                return day.lessons
+    
+    logger.debug(f"Пары для {target_date_str} не найдены")
     return []
 
 def get_reference_dates(schedule):
-    today = datetime.now().date()
-    available_dates = sorted([
-        parse_date(day.date).date()
-        for day in schedule.days
-        if parse_date(day.date)
-    ])
-    for date in available_dates:
-        if date >= today:
-            return date, date + timedelta(days=1)
-    return None, None
+    """Определяет актуальные даты для сегодня и завтра"""
+    today = datetime.now()
+    tomorrow = today + timedelta(days=1)
+    
+    logger.debug(f"Текущая дата: {today.date()}")
+    logger.debug(f"Завтрашняя дата: {tomorrow.date()}")
+    
+    return today, tomorrow
 
-@app.get("/", response_class=HTMLResponse)
-async def read_root(request: Request):
+@app.route("/")
+def index():
     try:
         group_number = "99"
-        if app.state.cached_schedule is None:
-            app.state.cached_schedule = await app.state.parser.get_group_schedule(group_number)
+        global cached_schedule
+        
+        # Обновляем кэш расписания если он пустой или устарел
+        if cached_schedule is None:
+            logger.info("Загрузка расписания...")
+            cached_schedule = parser.get_group_schedule(group_number)
+            
+            # Детальная отладка расписания
+            if cached_schedule and cached_schedule.days:
+                logger.info(f"Расписание загружено. Дней: {len(cached_schedule.days)}")
+                for i, day in enumerate(cached_schedule.days):
+                    logger.info(f"День {i}: date='{day.date}', lessons={len(day.lessons)}")
+                    for j, lesson in enumerate(day.lessons):
+                        logger.info(f"  Пара {j}: {lesson.time} - {lesson.subject}")
+            else:
+                logger.warning("Расписание пустое или не загружено")
 
-        schedule = app.state.cached_schedule
+        schedule = cached_schedule
+        
+        if not schedule or not schedule.days:
+            logger.warning("Расписание пустое или не загружено")
+            return render_template("index.html",
+                schedule=None,
+                group_number=group_number,
+                current_date=datetime.now().strftime("%d %B %Y"),
+                current_day=datetime.now().strftime("%A"),
+                today_lessons=[],
+                tomorrow_lessons=[],
+                sorted_days=[],
+                today_label="Сегодня",
+                tomorrow_label="Завтра",
+                current_time=datetime.now().strftime("%H:%M"),
+                error="Расписание не загружено или пустое",
+                now=datetime.now,
+                has_lessons=False
+            )
+
         sorted_days = sort_schedule_days(schedule.days)
-
+        
+        # Получаем даты для сегодня и завтра
         today_date, tomorrow_date = get_reference_dates(schedule)
-        today_lessons = get_lessons_by_date(schedule, today_date) if today_date else []
-        tomorrow_lessons = get_lessons_by_date(schedule, tomorrow_date) if tomorrow_date else []
+        
+        # Получаем занятия для сегодня и завтра
+        today_lessons = get_lessons_by_date(schedule, today_date)
+        tomorrow_lessons = get_lessons_by_date(schedule, tomorrow_date)
+        
+        logger.info(f"Найдено пар на сегодня: {len(today_lessons)}, на завтра: {len(tomorrow_lessons)}")
 
-        return templates.TemplateResponse("index.html", {
-            "request": request,
-            "schedule": schedule,
-            "group_number": group_number,
-            "current_date": datetime.now().strftime("%d %B %Y"),
-            "current_day": datetime.now().strftime("%A"),
-            "today_lessons": today_lessons,
-            "tomorrow_lessons": tomorrow_lessons,
-            "sorted_days": sorted_days,
-            "today_label": today_date.strftime("%A, %d.%m.%Y") if today_date else "Сегодня",
-            "tomorrow_label": tomorrow_date.strftime("%A, %d.%m.%Y") if tomorrow_date else "Завтра",
-            "current_time": datetime.now().strftime("%H:%M"),
-            "now": datetime.now  # ✅ передаём функцию now в шаблон
-        })
+        # Формируем подписи для отображения
+        today_label = f"Сегодня, {today_date.strftime('%d.%m.%Y')}"
+        tomorrow_label = f"Завтра, {tomorrow_date.strftime('%d.%m.%Y')}"
+
+        return render_template("index.html",
+            schedule=schedule,
+            group_number=group_number,
+            current_date=datetime.now().strftime("%d %B %Y"),
+            current_day=datetime.now().strftime("%A"),
+            today_lessons=today_lessons,
+            tomorrow_lessons=tomorrow_lessons,
+            sorted_days=sorted_days,
+            today_label=today_label,
+            tomorrow_label=tomorrow_label,
+            current_time=datetime.now().strftime("%H:%M"),
+            now=datetime.now,
+            has_lessons=bool(today_lessons)
+        )
+        
     except Exception as e:
-        return templates.TemplateResponse("index.html", {
-            "request": request,
-            "schedule": None,
-            "group_number": "99",
-            "current_date": datetime.now().strftime("%d %B %Y"),
-            "current_day": datetime.now().strftime("%A"),
-            "today_lessons": [],
-            "tomorrow_lessons": [],
-            "sorted_days": [],
-            "today_label": "Сегодня",
-            "tomorrow_label": "Завтра",
-            "current_time": datetime.now().strftime("%H:%M"),
-            "error": f"Ошибка загрузки расписания: {str(e)}",
-            "now": datetime.now  # ✅ передаём функцию now в шаблон
-        })
+        logger.error(f"Критическая ошибка: {str(e)}", exc_info=True)
+        return render_template("index.html",
+            schedule=None,
+            group_number="99",
+            current_date=datetime.now().strftime("%d %B %Y"),
+            current_day=datetime.now().strftime("%A"),
+            today_lessons=[],
+            tomorrow_lessons=[],
+            sorted_days=[],
+            today_label="Сегодня",
+            tomorrow_label="Завтра",
+            current_time=datetime.now().strftime("%H:%M"),
+            error=f"Ошибка загрузки расписания: {str(e)}",
+            now=datetime.now,
+            has_lessons=False
+        )
 
-@app.get("/css/main.css")
-async def get_css():
-    return FileResponse("static/css/main.css")
+@app.route('/static/<path:filename>')
+def serve_static(filename):
+    return send_from_directory('static', filename)
 
-@app.get("/js/main.js")
-async def get_js():
-    return FileResponse("static/js/main.js")
+@app.route('/css/<path:filename>')
+def serve_css(filename):
+    return send_from_directory('static/css', filename)
+
+@app.route('/js/<path:filename>')
+def serve_js(filename):
+    return send_from_directory('static/js', filename)
+
+if __name__ == "__main__":
+    app.run(host='0.0.0.0', port=5000)

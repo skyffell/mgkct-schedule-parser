@@ -1,31 +1,58 @@
-import httpx
+import requests
 from bs4 import BeautifulSoup
 import logging
+from logging.handlers import RotatingFileHandler
 from typing import List, Optional
 from models import Lesson, DaySchedule, GroupSchedule
 import re
+from datetime import datetime, timedelta
+import os
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
+# Создаем папку для логов если ее нет
+if not os.path.exists('logs'):
+    os.makedirs('logs')
+
+# Настройка логирования для парсера
+parser_logger = logging.getLogger('schedule_parser')
+parser_logger.setLevel(logging.INFO)
+
+# Файловый обработчик
+file_handler = RotatingFileHandler(
+    'logs/parser.log',
+    maxBytes=1024 * 1024,
+    backupCount=5
+)
+file_handler.setFormatter(logging.Formatter(
+    '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+))
+parser_logger.addHandler(file_handler)
+
+# Консольный обработчик (опционально)
+console_handler = logging.StreamHandler()
+console_handler.setLevel(logging.INFO)
+console_handler.setFormatter(logging.Formatter('%(levelname)s - %(message)s'))
+parser_logger.addHandler(console_handler)
+
+logger = parser_logger
 
 class GroupScheduleParser:
     def __init__(self, base_url: str):
         self.base_url = base_url
-        self.client = httpx.AsyncClient(timeout=30.0, follow_redirects=True)
+        self.session = requests.Session()
 
-    async def fetch_schedule(self) -> str:
+    def fetch_schedule(self) -> str:
         try:
             logger.info(f"Загружаем страницу: {self.base_url}")
-            response = await self.client.get(self.base_url)
+            response = self.session.get(self.base_url)
             response.raise_for_status()
             return response.text
         except Exception as e:
             logger.error(f"Ошибка загрузки: {e}")
             raise
 
-    async def get_group_schedule(self, group_number: str) -> Optional[GroupSchedule]:
+    def get_group_schedule(self, group_number: str) -> Optional[GroupSchedule]:
         try:
-            html = await self.fetch_schedule()
+            html = self.fetch_schedule()
             soup = BeautifulSoup(html, 'html.parser')
 
             headers = soup.find_all(['h1', 'h2', 'h3', 'h4'])
@@ -52,20 +79,13 @@ class GroupScheduleParser:
 
     def _parse_table(self, table: BeautifulSoup, full_group_name: str, group_number: str) -> GroupSchedule:
         rows = table.find_all('tr')
-        if len(rows) < 3:
+        if len(rows) < 2:
             raise Exception("Недостаточно строк в таблице")
 
-        day_names_row = rows[0].find_all(['td', 'th'])
-        date_row = rows[1].find_all(['td', 'th'])
-
-        day_info = []
-        for i in range(1, len(day_names_row)):
-            day_name = day_names_row[i].get_text().strip()
-            date_str = date_row[i].get_text().strip()
-            if re.match(r'\d{2}\.\d{2}\.\d{4}', date_str):
-                day_info.append((day_name, date_str))
-            else:
-                day_info.append((day_name, ""))
+        # Извлекаем информацию о днях из первой строки с объединенными ячейками
+        day_info = self._extract_day_info_from_colspan(rows[0])
+        
+        logger.info(f"Найдены дни: {day_info}")
 
         lessons_by_day = {day[0]: [] for day in day_info}
 
@@ -79,20 +99,40 @@ class GroupScheduleParser:
             "7": "18:30-20:00"
         }
 
-        for row in rows[2:]:
+        # Парсим занятия, начиная со второй строки (после заголовка с днями)
+        for row in rows[1:]:
             cols = row.find_all(['td', 'th'])
-            if len(cols) < 1 + len(day_info) * 2:
+            if len(cols) < 1:
                 continue
 
             lesson_number = cols[0].get_text().strip()
             if not lesson_number.isdigit():
                 continue
 
-            for i, (day_name, date_str) in enumerate(day_info):
-                subject_raw = cols[1 + i * 2].get_text().strip()
-                room_cell = cols[2 + i * 2].get_text().strip()
+            # В этой структуре каждая пара дней занимает 2 колонки (предмет + аудитория)
+            # Но так как у нас объединенные заголовки, нужно правильно распределить колонки
+            total_days = len(day_info)
+            cols_per_day = 2
+            total_expected_cols = 1 + total_days * cols_per_day
 
-                if subject_raw and subject_raw != '-' and subject_raw != '--':
+            if len(cols) < total_expected_cols:
+                logger.warning(f"Недостаточно колонок в строке: ожидалось {total_expected_cols}, найдено {len(cols)}")
+                continue
+
+            for i, (day_name, date_str) in enumerate(day_info):
+                subject_col_index = 1 + i * cols_per_day
+                room_col_index = 2 + i * cols_per_day
+
+                if subject_col_index >= len(cols):
+                    continue
+
+                subject_raw = cols[subject_col_index].get_text().strip()
+                
+                room_cell = ""
+                if room_col_index < len(cols):
+                    room_cell = cols[room_col_index].get_text().strip()
+
+                if subject_raw and subject_raw not in ['-', '--', '']:
                     teacher = self._extract_teacher(subject_raw)
 
                     if "ФЗКиЗ" in subject_raw:
@@ -112,8 +152,15 @@ class GroupScheduleParser:
 
         days_schedule = []
         for day_name, lessons in lessons_by_day.items():
+            # Находим дату для этого дня
+            date_for_day = ""
+            for day_info_name, date_str in day_info:
+                if day_info_name == day_name:
+                    date_for_day = date_str
+                    break
+            
             days_schedule.append(DaySchedule(
-                date=lessons[0].date if lessons else "",
+                date=date_for_day,
                 day_of_week=day_name,
                 lessons=lessons
             ))
@@ -124,6 +171,35 @@ class GroupScheduleParser:
             week_range="Неделя",
             days=days_schedule
         )
+
+    def _extract_day_info_from_colspan(self, header_row: BeautifulSoup) -> List[tuple]:
+        """Извлекает информацию о днях недели и датах из строки с объединенными ячейками"""
+        day_info = []
+        
+        # Ищем все ячейки с colspan (объединенные колонки)
+        cells = header_row.find_all(['td', 'th'])
+        
+        for cell in cells:
+            # Пропускаем первую ячейку с №
+            if cell.get_text().strip() == '№':
+                continue
+                
+            # Проверяем, есть ли colspan (объединение колонок)
+            colspan = cell.get('colspan')
+            if colspan and int(colspan) == 2:  # Объединение для дня недели + даты
+                cell_text = cell.get_text().strip()
+                
+                # Парсим день недели и дату из текста
+                day_match = re.match(r'^([А-Яа-я]+),\s*(\d{2}\.\d{2}\.\d{4})$', cell_text)
+                if day_match:
+                    day_name = day_match.group(1)  # Понедельник, Вторник и т.д.
+                    date_str = day_match.group(2)  # 27.10.2025
+                    day_info.append((day_name, date_str))
+                    logger.info(f"Найден день: {day_name}, дата: {date_str}")
+                else:
+                    logger.warning(f"Не удалось распарсить день и дату из: '{cell_text}'")
+        
+        return day_info
 
     def _extract_teacher(self, text: str) -> str:
         patterns = [
@@ -137,9 +213,9 @@ class GroupScheduleParser:
                 return match.group(1)
         return ""
 
-    async def get_available_groups(self) -> List[str]:
+    def get_available_groups(self) -> List[str]:
         try:
-            html = await self.fetch_schedule()
+            html = self.fetch_schedule()
             soup = BeautifulSoup(html, 'html.parser')
 
             groups = []
@@ -155,6 +231,3 @@ class GroupScheduleParser:
         except Exception as e:
             logger.error(f"Ошибка: {e}")
             return []
-
-    async def close(self):
-        await self.client.aclose()
