@@ -4,109 +4,139 @@ function updateDate() {
     const options = { year: 'numeric', month: 'long', day: 'numeric' };
     const dateString = now.toLocaleDateString('ru-RU', options);
     const dayString = now.toLocaleDateString('ru-RU', { weekday: 'long' });
-    
-    document.querySelector('.date').textContent = dateString;
-    document.querySelector('.day').textContent = dayString.charAt(0).toUpperCase() + dayString.slice(1);
+
+    const dateEl = document.querySelector('.date');
+    const dayEl = document.querySelector('.day');
+    if (dateEl) {
+        dateEl.textContent = dateString;
+    }
+    if (dayEl) {
+        dayEl.textContent = dayString.charAt(0).toUpperCase() + dayString.slice(1);
+    }
 }
 
-// Добавляем интерактивность для уроков
+// Интерактивное выделение пар (клик и клавиатура)
+function selectLesson(lesson) {
+    document.querySelectorAll('.lesson').forEach(l => {
+        l.classList.remove('active');
+    });
+    lesson.classList.add('active');
+
+    const key = lesson.getAttribute('data-key');
+    if (key) {
+        localStorage.setItem('selectedLessonKey', key);
+    }
+}
+
 function setupLessonInteractions() {
     document.querySelectorAll('.lesson').forEach(lesson => {
-        lesson.addEventListener('click', () => {
-            // Снимаем выделение со всех уроков
-            document.querySelectorAll('.lesson').forEach(l => {
-                l.classList.remove('active');
-            });
-            // Выделяем текущий урок
-            lesson.classList.add('active');
-            
-            // Сохраняем в localStorage выбранный урок
-            localStorage.setItem('selectedLesson', lesson.querySelector('.subject').textContent);
+        lesson.addEventListener('click', () => selectLesson(lesson));
+        lesson.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                selectLesson(lesson);
+            }
         });
     });
 }
 
-// Функция переключения темы
+// Фильтр дней недели
+function setupDayFilter() {
+    const tabs = document.querySelectorAll('.day-chip');
+    const blocks = document.querySelectorAll('.day-block');
+    if (!tabs.length || !blocks.length) {
+        return;
+    }
+
+    tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+            const targetDay = tab.getAttribute('data-day');
+
+            tabs.forEach(t => {
+                const selected = t === tab;
+                t.classList.toggle('is-selected', selected);
+                t.setAttribute('aria-selected', selected ? 'true' : 'false');
+            });
+
+            blocks.forEach(block => {
+                const blockDay = block.getAttribute('data-day-block');
+                block.hidden = targetDay !== 'all' && blockDay !== targetDay;
+            });
+        });
+    });
+}
+
+// Переключение цветовой схемы Wayfind (platform / night)
 function toggleTheme() {
     const currentTheme = document.documentElement.getAttribute('data-theme');
     const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-    
-    // Устанавливаем новую тему
+
     document.documentElement.setAttribute('data-theme', newTheme);
-    
-    // Сохраняем выбор темы
     localStorage.setItem('theme', newTheme);
-    
-    // Обновляем текст кнопки
     updateThemeButtonText();
 }
 
-// Обновляем текст кнопки в зависимости от темы
 function updateThemeButtonText() {
-    const themeToggle = document.querySelector('.theme-toggle');
-    const currentTheme = document.documentElement.getAttribute('data-theme');
-    
-    if (currentTheme === 'dark') {
-        themeToggle.textContent = ' Светлая тема';
-    } else {
-        themeToggle.textContent = ' Тёмная тема';
+    const themeToggle = document.getElementById('theme-toggle');
+    if (!themeToggle) {
+        return;
     }
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const label = themeToggle.querySelector('.theme-label');
+    const moon = themeToggle.querySelector('.icon-moon');
+    const sun = themeToggle.querySelector('.icon-sun');
+    if (label) {
+        label.textContent = isDark ? 'Светлая' : 'Тёмная';
+    }
+    if (moon) {
+        moon.hidden = isDark;
+    }
+    if (sun) {
+        sun.hidden = !isDark;
+    }
+    themeToggle.setAttribute('aria-pressed', isDark ? 'true' : 'false');
 }
 
-// Создаем кнопку переключения темы
-function createThemeToggle() {
-    const themeToggle = document.createElement('button');
-    themeToggle.className = 'theme-toggle';
-    themeToggle.textContent = ' Тёмная тема';
-    
-    themeToggle.addEventListener('click', toggleTheme);
-    
-    document.body.appendChild(themeToggle);
+function setupThemeToggle() {
+    const themeToggle = document.getElementById('theme-toggle');
+    if (themeToggle) {
+        themeToggle.addEventListener('click', toggleTheme);
+    }
 }
 
 // Восстанавливаем настройки из localStorage
 function restoreSettings() {
-    // Восстанавливаем тему
     const savedTheme = localStorage.getItem('theme');
     if (savedTheme) {
         document.documentElement.setAttribute('data-theme', savedTheme);
-    } else {
-        // Проверяем системные настройки
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        if (prefersDark) {
-            document.documentElement.setAttribute('data-theme', 'dark');
-        }
+    } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.setAttribute('data-theme', 'dark');
     }
-    
-    // Обновляем текст кнопки
+
     updateThemeButtonText();
-    
-    // Восстанавливаем выбранный урок (если есть)
-    const selectedLesson = localStorage.getItem('selectedLesson');
-    if (selectedLesson) {
+
+    const selectedKey = localStorage.getItem('selectedLessonKey');
+    if (selectedKey) {
         document.querySelectorAll('.lesson').forEach(lesson => {
-            if (lesson.querySelector('.subject').textContent === selectedLesson) {
+            if (lesson.getAttribute('data-key') === selectedKey) {
                 lesson.classList.add('active');
             }
         });
     }
 }
 
-// Инициализация при загрузке страницы
 document.addEventListener('DOMContentLoaded', function() {
     updateDate();
     setupLessonInteractions();
-    createThemeToggle();
+    setupDayFilter();
+    setupThemeToggle();
     restoreSettings();
-    
-    // Обновляем дату каждую минуту (на случай, если страница открыта долго)
+
     setInterval(updateDate, 60000);
-    
-    // Слушаем изменения системной темы
+
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
         if (!localStorage.getItem('theme')) {
-            const newTheme = e.matches ? 'dark' : 'light';
-            document.documentElement.setAttribute('data-theme', newTheme);
+            document.documentElement.setAttribute('data-theme', e.matches ? 'dark' : 'light');
             updateThemeButtonText();
         }
     });

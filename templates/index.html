@@ -4,105 +4,176 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Расписание занятий</title>
-    <link rel="stylesheet" href="{{ url_for('serve_css', filename='main.css') }}">
+    <title>Расписание занятий, группа {{ group_number }}</title>
+    <meta name="description" content="Расписание занятий МГКЦТ на сегодня, завтра и неделю с выбором учебной группы.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 </head>
 
 <body>
-    <div class="container">
-        <header>
-            <div class="date">{{ current_date }}</div>
-            <div class="day">{{ current_day }}</div>
-        </header>
-
-        <div class="schedule-section">
-            <h2 class="section-title">Пары сегодня</h2>
-            {% if today_lessons %}
-            {% for lesson in today_lessons %}
-            <div class="lesson">
-                {% if lesson.time %}
-                <div class="time">{{ lesson.time }}</div>
-                {% endif %}
-                {% if lesson.subject %}
-                <div class="subject">{{ lesson.subject }}</div>
-                {% endif %}
-                {% if lesson.teacher %}
-                <div class="teacher">{{ lesson.teacher }}</div>
-                {% endif %}
-                <div class="homework">{{ lesson.homework }}</div>
+    <header class="topbar">
+        <div class="wrap topbar-inner">
+            <div class="brand">
+                <h1 class="site-title">Расписание МГКЦТ</h1>
+                <span class="site-meta"><span class="date">{{ current_date }}</span>, <span class="day">{{ current_day }}</span>{% if schedule and schedule.week_range %} ({{ schedule.week_range }}){% endif %}</span>
             </div>
-            {% endfor %}
-            {% else %}
-            <p>Нет пар — возможно, выходной.</p>
-            {% endif %}
-        </div>
 
-        <div class="schedule-section">
-            <h2 class="section-title">Пары завтра</h2>
-            {% if tomorrow_lessons %}
-            {% for lesson in tomorrow_lessons %}
-            <div class="lesson">
-                {% if lesson.time %}
-                <div class="time">{{ lesson.time }}</div>
+            <div class="controls">
+                {% if available_groups %}
+                <form class="group-select-wrap" method="get" action="{{ url_for('index') }}">
+                    <label for="group-select" class="visually-hidden">Группа</label>
+                    <select id="group-select" class="group-select" name="group" aria-label="Номер группы" onchange="this.form.submit()">
+                        {% for grp in available_groups %}
+                        <option value="{{ grp }}" {% if grp == group_number %}selected{% endif %}>Гр. {{ grp }}</option>
+                        {% endfor %}
+                    </select>
+                    <svg class="select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m6 9 6 6 6-6"/>
+                    </svg>
+                </form>
                 {% endif %}
-                {% if lesson.subject %}
-                <div class="subject">{{ lesson.subject }}</div>
-                {% endif %}
-                {% if lesson.teacher %}
-                <div class="teacher">{{ lesson.teacher }}</div>
-                {% endif %}
-                <div class="homework">{{ lesson.homework }}</div>
+                <button type="button" class="theme-btn" id="theme-toggle" aria-pressed="false" aria-label="Переключить тему">
+                    <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+                    </svg>
+                    <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                        <circle cx="12" cy="12" r="4"/>
+                        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+                    </svg>
+                </button>
             </div>
-            {% endfor %}
-            {% else %}
-            <p>Нет пар — возможно, выходной.</p>
-            {% endif %}
         </div>
+    </header>
 
-        <div class="schedule-section">
-            <h2 class="section-title">Пары на неделю</h2>
-            {% if sorted_days %}
-            {% for day in sorted_days %}
-            <div class="day-block">
-                <h3>{{ day.day_of_week }}, {{ day.date }}</h3>
-                {% if day.lessons %}
-                {% for lesson in day.lessons %}
-                <div class="lesson">
-                    {% if lesson.time %}
-                    <div class="time">{{ lesson.time }}</div>
-                    {% endif %}
-                    {% if lesson.subject %}
-                    <div class="subject">{{ lesson.subject }}</div>
-                    {% endif %}
-                    {% if lesson.teacher %}
-                    <div class="teacher">{{ lesson.teacher }}</div>
-                    {% endif %}
-                    <div class="homework">{{ lesson.homework }}</div>
-                </div>
-                {% endfor %}
-                {% else %}
-                <p>Нет пар в этот день.</p>
-                {% endif %}
-            </div>
-            {% endfor %}
-            {% else %}
-            <p>Информация о расписании на неделю отсутствует.</p>
-            {% endif %}
-        </div>
-
+    <main class="wrap page-main">
         {% if error %}
-        <div class="error">
-            <p>⚠️ {{ error }}</p>
-        </div>
+        <div class="error-note" role="alert">{{ error }}</div>
         {% endif %}
 
-        <footer>
-            <p>Расписание занятий © {{ now().year }}</p>
-            <p>Создано командой N-code Team</p>
-        </footer>
-    </div>
+        <section class="near-days" aria-label="Ближайшие занятия">
+            <div class="sheet">
+                <div class="sheet-head">
+                    <h2 class="sheet-title">{{ today_label }}</h2>
+                    <span class="sheet-count">{{ today_lessons|length }} пар</span>
+                </div>
+                {% if today_lessons %}
+                <div class="lesson-list">
+                    {% for lesson in today_lessons %}
+                    <div class="lesson lesson-row" tabindex="0" data-key="today-{{ loop.index }}-{{ lesson.time }}-{{ lesson.subject }}">
+                        <span class="lesson-time">{{ lesson.time }}</span>
+                        <div class="lesson-main">
+                            {% if lesson.subject %}
+                            <span class="lesson-subject">{{ lesson.subject }}</span>
+                            {% endif %}
+                            {% if lesson.teacher %}
+                            <span class="lesson-teacher">{{ lesson.teacher }}</span>
+                            {% endif %}
+                        </div>
+                        {% if lesson.classroom %}
+                        <span class="lesson-room">ауд. {{ lesson.classroom }}</span>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="empty-line">Нет пар, выходной день.</p>
+                {% endif %}
+            </div>
 
-    <script src="/js/main.js"></script>
+            <div class="sheet">
+                <div class="sheet-head">
+                    <h2 class="sheet-title">{{ tomorrow_label }}</h2>
+                    <span class="sheet-count">{{ tomorrow_lessons|length }} пар</span>
+                </div>
+                {% if tomorrow_lessons %}
+                <div class="lesson-list">
+                    {% for lesson in tomorrow_lessons %}
+                    <div class="lesson lesson-row" tabindex="0" data-key="tomorrow-{{ loop.index }}-{{ lesson.time }}-{{ lesson.subject }}">
+                        <span class="lesson-time">{{ lesson.time }}</span>
+                        <div class="lesson-main">
+                            {% if lesson.subject %}
+                            <span class="lesson-subject">{{ lesson.subject }}</span>
+                            {% endif %}
+                            {% if lesson.teacher %}
+                            <span class="lesson-teacher">{{ lesson.teacher }}</span>
+                            {% endif %}
+                        </div>
+                        {% if lesson.classroom %}
+                        <span class="lesson-room">ауд. {{ lesson.classroom }}</span>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="empty-line">Нет пар, выходной день.</p>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="week-section" aria-label="Расписание на неделю">
+            <div class="week-head">
+                <h2 class="section-title">Неделя</h2>
+                {% if sorted_days %}
+                <div class="day-strip" role="tablist" aria-label="Выбор дня недели">
+                    <button type="button" class="day-chip is-selected" role="tab" aria-selected="true" data-day="all">Все дни</button>
+                    {% for day in sorted_days %}
+                    <button type="button" class="day-chip" role="tab" aria-selected="false" data-day="{{ day.date }}">{{ day.day_of_week }}</button>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </div>
+
+            {% if sorted_days %}
+            <div class="week-days">
+                {% for day in sorted_days %}
+                <div class="sheet day-block" data-day-block="{{ day.date }}">
+                    <div class="day-block-head">
+                        <h3 class="day-block-title">{{ day.day_of_week }}</h3>
+                        <span class="day-block-date">{{ day.date }}</span>
+                    </div>
+                    {% if day.lessons %}
+                    <table class="week-table">
+                        <thead>
+                            <tr>
+                                <th class="col-time">Время</th>
+                                <th class="col-subject">Дисциплина</th>
+                                <th class="col-teacher">Преподаватель</th>
+                                <th class="col-room">Ауд.</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for lesson in day.lessons %}
+                            <tr class="lesson" tabindex="0" data-key="{{ day.date }}-{{ loop.index }}-{{ lesson.time }}-{{ lesson.subject }}">
+                                <td class="col-time">{{ lesson.time }}</td>
+                                <td class="col-subject">{{ lesson.subject }}</td>
+                                <td class="col-teacher">{{ lesson.teacher }}</td>
+                                <td class="col-room">{{ lesson.classroom or '—' }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    {% else %}
+                    <p class="empty-line">Нет пар в этот день.</p>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="empty-line">Информация о расписании на неделю отсутствует.</p>
+            {% endif %}
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="wrap site-footer-inner">
+            <span>Расписание занятий © {{ now().year }}</span>
+            <span>N-code Team</span>
+        </div>
+    </footer>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 
 </html>
