@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Расписание занятий МГКЦТ</title>
+    <meta name="description" content="Расписание занятий МГКЦТ на сегодня, завтра и неделю с выбором учебной группы.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./assets/css/main.css">
+</head>
+
+<body>
+    <header class="topbar">
+        <div class="wrap topbar-inner">
+            <div class="brand">
+                <h1 class="site-title">Расписание МГКЦТ</h1>
+                <span class="site-meta" id="site-meta">Загрузка…</span>
+            </div>
+
+            <div class="controls">
+                <div class="group-select-wrap">
+                    <label for="group-select" class="visually-hidden">Группа</label>
+                    <select id="group-select" class="group-select" aria-label="Номер группы" disabled>
+                        <option>…</option>
+                    </select>
+                    <svg class="select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m6 9 6 6 6-6"/>
+                    </svg>
+                </div>
+                <button type="button" class="theme-btn" id="theme-toggle" aria-pressed="false" aria-label="Переключить тему">
+                    <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+                    </svg>
+                    <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                        <circle cx="12" cy="12" r="4"/>
+                        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="wrap page-main" id="app-main">
+        <div class="error-note" id="error-box" role="alert" hidden></div>
+
+        <section class="near-days" aria-label="Ближайшие занятия">
+            <div class="sheet" id="today-sheet">
+                <div class="sheet-head">
+                    <h2 class="sheet-title" id="today-title">Пары сегодня</h2>
+                    <span class="sheet-count" id="today-count"></span>
+                </div>
+                <div id="today-body"><p class="empty-line">Загрузка расписания…</p></div>
+            </div>
+
+            <div class="sheet" id="tomorrow-sheet">
+                <div class="sheet-head">
+                    <h2 class="sheet-title" id="tomorrow-title">Пары завтра</h2>
+                    <span class="sheet-count" id="tomorrow-count"></span>
+                </div>
+                <div id="tomorrow-body"><p class="empty-line">Загрузка расписания…</p></div>
+            </div>
+        </section>
+
+        <section class="week-section" aria-label="Расписание на неделю">
+            <div class="week-head">
+                <h2 class="section-title">Неделя</h2>
+                <div class="day-strip" id="day-strip" role="tablist" aria-label="Выбор дня недели"></div>
+            </div>
+            <div class="week-days" id="week-days">
+                <p class="empty-line">Загрузка расписания…</p>
+            </div>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="wrap site-footer-inner">
+            <span id="footer-year">Расписание занятий</span>
+            <span id="footer-updated">N-code Team</span>
+        </div>
+    </footer>
+
+    <script src="./assets/js/app.js"></script>
+</body>
+
+</html>
